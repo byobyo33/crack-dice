@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         크랙 주사위
 // @namespace    crack-dice
-// @version      2.4.0
+// @version      2.4.1
 // @license      MIT
 // @description  크랙 로그를 읽고 주사위를 굴릴 순간이 오면 알려 주고, 내 캐릭터 능력으로 판정하고, 페르소나에 맞는 답장을 써 줍니다
 // @match        https://crack.wrtn.ai/*
@@ -16,10 +16,12 @@
 // @connect      generativelanguage.googleapis.com
 // @connect      api.anthropic.com
 // @connect      openrouter.ai
+// @updateURL    https://raw.githubusercontent.com/byobyo33/crack-dice/main/crack-dice.user.js
+// @downloadURL  https://raw.githubusercontent.com/byobyo33/crack-dice/main/crack-dice.user.js
 // @run-at       document-idle
 // ==/UserScript==
 
-// 숫자 글씨체: 갈무리11 Bold (https://galmuri.quiple.dev, SIL OFL 1.1)에서 필요한 글자만 담았습니다.
+// 숫자 글씨체: 갈무리11 Bold (https://galmuri.quiple.dev, Copyright 2019-2025 Lee Minseo, SIL OFL 1.1)에서 필요한 글자만 담았습니다.
 
 (function () {
   'use strict';
@@ -386,6 +388,16 @@ pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:20px;background
 
   let conf = { y: 58, prov: 'chatgpt', keys: {}, models: {}, rmodels: {}, ...getJ('conf', {}) };
   let gpt = getJ('gpt', null), gptBack = '', data = { auto: false, r: { list: [] } }, view = 'scene', work = '', err = '', errIn = '', fails = 0, spent = { in: 0, out: 0, usd: 0 };
+  function saveConf() {
+    const old = getJ('conf', {});
+    for (const k of ['keys', 'models', 'rmodels']) conf[k] = { ...old[k], ...conf[k] };
+    setJ('conf', conf);
+  }
+  // 다른 탭에서 로그인하거나 설정을 바꿨으면 창을 열 때 따라간다
+  function loadConf() {
+    const c = getJ('conf', null); gpt = getJ('gpt', null);
+    if (c) for (const k of ['prov', 'keys', 'models', 'rmodels']) if (c[k]) conf[k] = c[k];
+  }
   let s = { sides: 20, count: 1, mod: 0, target: null, under: false, adv: 0, name: '', ...getJ('last', {}) };
   let saved = getJ('saved', []), log = [], room = null, shown = false, last = null, busy = false, toastT;
 
@@ -507,6 +519,8 @@ pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:20px;background
   const toneOf = r => !r ? 'sky' : /대성공|극단/.test(r.verdict) ? 'yel' : r.verdict === '대실패' ? 'red' : 'sky';
   const rest = () => paint(1e6, toneOf(last));
   function idle() { // 아직 안 굴렸거나 설정을 바꿨을 때 놓여 있는 주사위
+    const was = view === 'scene' && data.offer?.done?.r;
+    if (was) { last = was; bodies = toBodies(was.sides, was.dice, was.keep); rest(); return showResult(); }
     if (view === 'scene' && data.offer?.checks.length) { bodies = toBodies(20, [20], -1); last = null; rest(); return showResult(); }
     const n = s.sides === 20 && s.count === 1 && s.adv ? 2 : s.count;
     bodies = toBodies(s.sides, Array(n).fill(s.sides), -1); last = null; rest(); showResult();
@@ -518,7 +532,7 @@ pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:20px;background
     // 나온 값은 굴리는 순간 기록한다
     log = [rollText(r), ...log].slice(0, 50);
     if (room) setJ('log:' + room, log);
-    if (o) { o.done = { at, text: rollText(r), verdict: r.verdict, story: storyOf(r), face: r.dice[0] }; if (room) saveRoom(room, data); }
+    if (o) { o.done = { at, text: rollText(r), verdict: r.verdict, story: storyOf(r), face: r.dice[0], r }; if (room) saveRoom(room, data); }
     else if (r.name) {
       const { name, sides, count, mod, target, under, adv } = r;
       const q = { name, sides, count, mod, target, under, adv }, at = saved.findIndex(o => o.name === name);
@@ -547,7 +561,7 @@ pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:20px;background
   async function put(t, swap) {
     const bare = x => x.replace(/\s+/g, '');
     const el = findInput(); let ok = false;
-    if (el && !swap && bare(typedNow()).includes(bare(t))) { toast('이미 입력창에 들어 있어요.'); return true; }
+    if (el && !swap && bare(typedNow()).includes(bare(t))) { toast('이미 입력창에 들어 있어요.'); return 'dup'; }
     if (el) {
       el.focus();
       if (el.tagName === 'TEXTAREA') {
@@ -830,7 +844,7 @@ pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:20px;background
     const r = await http('GET', OA_API + '/models', { Authorization: 'Bearer ' + await gptToken() }, null, 30000);
     gpt.models = (r.models || []).filter(m => m.visibility === 'list' && m.slug).map(m => [m.slug, String(m.display_name || m.slug)]);
     await setJ('gpt', gpt);
-    if (!gpt.models.some(m => m[0] === conf.models.chatgpt)) { conf.models.chatgpt = bestModel(); await setJ('conf', conf); }
+    if (!gpt.models.some(m => m[0] === conf.models.chatgpt)) { conf.models.chatgpt = bestModel(); await saveConf(); }
   }
   async function gptLogout() {
     const old = gpt, client = await getV('gptClient', '');
@@ -839,11 +853,11 @@ pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:20px;background
     if (old?.refresh) await http('POST', OA + '/api/accounts/oauth/revoke', {}, form({ token: old.refresh, token_type_hint: 'refresh_token', client_id: client }), 30000, false, true);
   }
   const gptWhy = (code, status) => ({
-    subscription_sharing_usage_limit_exceeded: 'ChatGPT 구독 사용량을 다 썼어요. 설정의 사용량 관리에서 확인해 주세요.',
+    subscription_sharing_usage_limit_exceeded: 'ChatGPT 구독 사용량을 다 썼어요. 한도가 풀린 뒤에 다시 하거나 설정에서 다른 AI로 바꿔 주세요.',
     subscription_sharing_user_not_eligible: '이 ChatGPT 계정은 구독 연결을 쓸 수 없어요.',
     subscription_sharing_usage_unavailable: 'ChatGPT가 잠깐 응답하지 못해요. 조금 뒤에 다시 해 주세요.',
     subscription_sharing_user_unavailable: 'ChatGPT가 잠깐 응답하지 못해요. 조금 뒤에 다시 해 주세요.',
-  }[code] || (status === 429 ? 'ChatGPT 구독 사용량을 다 썼어요. 설정의 사용량 관리에서 확인해 주세요.' : ''));
+  }[code] || (status === 429 ? 'ChatGPT 구독 사용량을 다 썼어요. 한도가 풀린 뒤에 다시 하거나 설정에서 다른 AI로 바꿔 주세요.' : ''));
 
   async function askGPT(system, text) {
     const model = modelNow();
@@ -1206,7 +1220,7 @@ ${data.use ? `<p class="h" style="margin:8px 0 0">방금 쓴 양: ${useLine(data
     // 심은 창에서는 크랙 입력창이 곧 메모 칸이다
     const cur = fix ? '' : typedNow(), again = !!cur && cur === r.put;
     if (dockMode === 'side' && !fix) { r.note = again ? r.memo || '' : cur; r.from = cur; }
-    const used = again || r.note.trim() ? r.from || cur : ''; const ask = fix ? $('#rask').value.trim() : '', old = r.list[r.at] || '';
+    const used = again ? cur : r.note.trim() ? r.from : ''; const ask = fix ? $('#rask').value.trim() : '', old = r.list[r.at] || '';
     if (fix && !ask) return toast('어떻게 고칠지 적어 주세요.');
     work = fix ? '고치는 중' : '로그와 페르소나를 읽는 중'; err = ''; job = 'reply'; spent = { in: 0, out: 0, usd: 0 };
     drawReply();
@@ -1263,7 +1277,7 @@ ${r.read ? `<p class="h" style="margin:8px 0 0">읽은 것: ${esc(r.read)}</p>` 
     const r = data.r, t = (r.list[r.at] || '').trim(); if (!t) return;
     // 답장에 이미 녹인 글이면 바꿔 넣고, 그사이 새로 쓴 글이면 지우지 않고 뒤에 붙인다
     const cur = typedNow();
-    if (await put(t, !cur || cur === r.used)) { if (r.from === r.used) r.note = r.from = ''; r.used = r.put = typedNow(); saveReply(); }
+    if (await put(t, !cur || cur === r.used) === true) { if (r.from === r.used) r.note = r.from = ''; r.used = r.put = typedNow(); saveReply(); }
   }
 
   /* ───────── 크랙 화면에 심기 ───────── */
@@ -1310,6 +1324,7 @@ html[data-crack-dice] [data-crack-dice-fit]{max-width:var(--crack-dice-fit)!impo
     return !!c && c.getBoundingClientRect().right > edge;
   };
   const unfit = () => document.querySelectorAll('[data-crack-dice-fit]').forEach(e => { e.removeAttribute('data-crack-dice-fit'); e.style.removeProperty('--crack-dice-fit'); });
+  let stuck = '';
   function squeeze() {
     unfit();
     if (!sheet0.isConnected) (document.head || DE).appendChild(sheet0);
@@ -1323,6 +1338,7 @@ html[data-crack-dice] [data-crack-dice-fit]{max-width:var(--crack-dice-fit)!impo
       const up = []; for (let e = composer(); e && e !== document.body; e = e.parentElement) up.unshift(e);
       for (const e of up) { const q = e.getBoundingClientRect(); if (q.right > edge) { e.style.setProperty('--crack-dice-fit', Math.floor(edge - 1 - q.left) + 'px'); e.setAttribute('data-crack-dice-fit', ''); } }
     }
+    stuck = spill() ? innerWidth + '/' + sideW() : '';
   }
   function undock() {
     if (!dockMode) return;
@@ -1384,7 +1400,7 @@ button:focus-visible{outline:2px solid #3f7fa6;outline-offset:2px}span{max-width
   br.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (shown && view === b.dataset.v) return show(false);
-    view = b.dataset.v; show(true); if (view === 'scene' && !busy && !last) idle();
+    go(b.dataset.v);
   });
   const seated = () => btns.isConnected && btns.getBoundingClientRect().width > 0;
   let refused = null;
@@ -1422,8 +1438,8 @@ button:focus-visible{outline:2px solid #3f7fa6;outline-offset:2px}span{max-width
   function keep() {
     seat(); theme();
     if (!shown) return;
-if (!host.isConnected) DE.appendChild(host);
-    if (dockMode === 'side' && (!sheet0.isConnected || spill())) squeeze();
+    if (!host.isConnected) DE.appendChild(host);
+    if (dockMode === 'side' && (!sheet0.isConnected || (spill() && stuck !== innerWidth + '/' + sideW()))) squeeze();
     if (dockMode === 'stack' && !typing && (!sheet0.isConnected || (chat && !chat.isConnected) || !document.querySelector('[data-crack-dice-pad]'))) { if (!chat?.isConnected) { const c = composer(); chat = c ? chatBox(c) : null; } stack(); }
   }
 
@@ -1448,7 +1464,7 @@ if (!host.isConnected) DE.appendChild(host);
 
   function show(v) {
     const open = shown && v; shown = v; win.hidden = !v; win.dataset.view = view;
-    if (!v) undock(); else if (!open) { dock(); fresh(); }
+    if (!v) undock(); else if (!open) { if (!work) loadConf(); dock(); fresh(); }
     drawTab();
     if (v) {
       tst.hidden = true; theme(); sync(); showLog(); drawScene(); drawConf();
@@ -1459,6 +1475,13 @@ if (!host.isConnected) DE.appendChild(host);
       $('.ft [data-a=copy]').textContent = '결과 복사';
       if (view === 'reply') { $('#log').hidden = true; pullTyped(); return drawReply(); } showResult(); if (!bodies.length) idle(); else if (!busy) rest(); }
   }
+  // 탭을 옮긴다. 굴러가는 중이면 결과가 나올 때까지 그대로 둔다
+  function go(v) {
+    const moved = view !== v; view = v;
+    if (moved && !busy) last = null;
+    show(true); if (!busy && !last) idle();
+    if (moved) $('.body').scrollTop = 0;
+  }
   const change = skip => { sync(skip); if (!busy) idle(); };
   root.addEventListener('click', e => {
     if (e.target === cv) return roll();
@@ -1468,7 +1491,7 @@ if (!host.isConnected) DE.appendChild(host);
       case 'close': show(false); return toOpener();
       case 'roll': return roll();
       case 'pick': return roll(v);
-      case 'view': view = b.dataset.v; last = null; show(true); if (!busy) idle(); $('.body').scrollTop = 0; return;
+      case 'view': return go(b.dataset.v);
       case 'scan': return scan();
       case 'auto':
         data.auto = !data.auto; fails = 0; saveRoom(room, data); drawScene();
@@ -1481,11 +1504,11 @@ if (!host.isConnected) DE.appendChild(host);
       case 'old': data.r.old = false; return drawReply();
       case 'fix': return writeReply(true);
       case 'turn': data.r.at = clamp(data.r.at + v, 0, data.r.list.length - 1); saveReply(); return drawReply();
-      case 'rmodel': conf.rmodels[conf.prov] = b.dataset.v; setJ('conf', conf); return drawConf();
+      case 'rmodel': conf.rmodels[conf.prov] = b.dataset.v; saveConf(); return drawConf();
       case 'copy': if (view === 'reply') return copy(data.r.list[data.r.at] || '', '답장을 복사했어요.'); return last && !busy && copy(rollText(last), '결과를 복사했어요.');
       case 'rules': return copy(RULES, '다이스 규칙을 복사했어요. 유저노트에 붙여넣어 주세요.');
-      case 'prov': conf.prov = b.dataset.v; setJ('conf', conf); return drawConf();
-      case 'model': conf.models[conf.prov] = b.dataset.v; setJ('conf', conf); return drawConf();
+      case 'prov': conf.prov = b.dataset.v; saveConf(); return drawConf();
+      case 'model': conf.models[conf.prov] = b.dataset.v; saveConf(); return drawConf();
       case 'gptin': return gptOpen();
       case 'gptok': return tryDo(async () => { await gptFinish(gptBack); gptBack = ''; toast('ChatGPT 구독을 연결했어요.'); });
       case 'gptmodels': return tryDo(async () => { await gptModels(); toast('모델 목록을 새로 받았어요.'); });
@@ -1505,8 +1528,8 @@ if (!host.isConnected) DE.appendChild(host);
   });
   root.addEventListener('input', e => {
     const k = e.target.id, t = e.target.value.trim();
-    if (k === 'key') { conf.keys[conf.prov] = t; return setJ('conf', conf); }
-    if (k === 'model') { conf.models[conf.prov] = t; return setJ('conf', conf); }
+    if (k === 'key') { conf.keys[conf.prov] = t; return saveConf(); }
+    if (k === 'model') { conf.models[conf.prov] = t; return saveConf(); }
     if (k === 'rnote') { data.r.note = e.target.value; return saveReply(); }
     if (k === 'rtext') { data.r.list[data.r.at] = e.target.value; return saveReply(); }
     if (k === 'rper') { data.r.per.text = e.target.value; data.r.per.edited = true; return saveReply(); }
@@ -1533,12 +1556,12 @@ if (!host.isConnected) DE.appendChild(host);
   const setW = x => { conf.w = clamp(x / innerWidth, .2, .6); dock(); if (!busy) rest(); };
   grip.addEventListener('pointerdown', e => { e.preventDefault(); gx = win.offsetWidth + e.clientX; grip.setPointerCapture(e.pointerId); });
   grip.addEventListener('pointermove', e => { if (gx !== null) setW(gx - e.clientX); });
-  for (const n of ['pointerup', 'pointercancel']) grip.addEventListener(n, () => { gx = null; setJ('conf', conf); });
-  grip.addEventListener('dblclick', () => { delete conf.w; dock(); if (!busy) rest(); setJ('conf', conf); });
-  grip.addEventListener('keydown', e => { const d = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (d) { e.preventDefault(); setW(win.offsetWidth + d); setJ('conf', conf); } });
+  for (const n of ['pointerup', 'pointercancel']) grip.addEventListener(n, () => { gx = null; saveConf(); });
+  grip.addEventListener('dblclick', () => { delete conf.w; dock(); if (!busy) rest(); saveConf(); });
+  grip.addEventListener('keydown', e => { const d = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (d) { e.preventDefault(); setW(win.offsetWidth + d); saveConf(); } });
   // 폰에서는 제목줄을 위아래로 끌어 높이를 바꾸고, 톡 누르면 크게와 작게를 오간다
   let gy = null;
-  const flip = () => { conf.mh = (conf.mh || .58) > .75 ? .58 : .92; setJ('conf', conf); revise(); };
+  const flip = () => { conf.mh = (conf.mh || .58) > .75 ? .58 : .92; saveConf(); revise(); };
   $('.hd').addEventListener('click', e => { if (e.detail === 0) flip(); });
   $('.bar').addEventListener('pointerdown', e => {
     if (dockMode !== 'stack' || e.target.closest('button:not(.hd)')) return;
@@ -1548,7 +1571,7 @@ if (!host.isConnected) DE.appendChild(host);
     if (!gy || (!gy.moved && Math.abs(e.clientY - gy.y) < 8)) return;
     gy.moved = true; conf.mh = clamp((gy.h + gy.y - e.clientY) / innerHeight, .3, .92); sizeStack(); if (!busy) rest();
   });
-  $('.bar').addEventListener('pointerup', () => { if (!gy) return; const g0 = gy; gy = null; if (!g0.moved) return flip(); if (conf.mh < .36) { conf.mh = .58; setJ('conf', conf); show(false); return; } setJ('conf', conf); revise(); });
+  $('.bar').addEventListener('pointerup', () => { if (!gy) return; const g0 = gy; gy = null; if (!g0.moved) return flip(); if (conf.mh < .36) { conf.mh = .58; saveConf(); show(false); return; } saveConf(); revise(); });
   $('.bar').addEventListener('pointercancel', () => { gy = null; revise(); });
   // 창은 제목줄을 잡고 옮긴다 (PC)
   const bar = $('.bar'); let grab = null;
@@ -1586,7 +1609,7 @@ if (!host.isConnected) DE.appendChild(host);
     conf.y = Math.max(0, drag.t + e.clientY - drag.y) / innerHeight * 100;
     placeTab();
   });
-  const drop = () => { if (drag && drag.moved) { dropped = Date.now(); setJ('conf', conf); } drag = null; };
+  const drop = () => { if (drag && drag.moved) { dropped = Date.now(); saveConf(); } drag = null; };
   tab.addEventListener('pointerup', drop); tab.addEventListener('pointercancel', drop);
   tab.addEventListener('click', () => { if (Date.now() - dropped > 300) { show(true); $('.nav [aria-pressed=true]').focus({ preventScroll: true }); } });
   addEventListener('resize', () => {
@@ -1598,7 +1621,7 @@ if (!host.isConnected) DE.appendChild(host);
   root.addEventListener('focusin', () => setTimeout(revise, 60)); root.addEventListener('focusout', () => setTimeout(() => { revise(); if (late) drawReply(true); }, 200));
   if (typeof GM_registerMenuCommand === 'function') {
     GM_registerMenuCommand('주사위 창 열기', () => { if (room) show(true); else alert('크랙 채팅방 안에서 열어 주세요.'); });
-    GM_registerMenuCommand('주사위 버튼 처음 자리로', () => { delete conf.x; conf.y = 58; setJ('conf', conf); placeTab(); });
+    GM_registerMenuCommand('주사위 버튼 처음 자리로', () => { delete conf.x; conf.y = 58; saveConf(); placeTab(); });
   }
 
   function syncRoom() {
