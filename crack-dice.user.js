@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         크랙 주사위
 // @namespace    crack-dice
-// @version      2.6.1
+// @version      2.6.2
 // @license      MIT
 // @description  크랙 로그를 읽고 주사위를 굴릴 순간이 오면 알려 주고, 내 캐릭터 능력으로 판정하고, 페르소나에 맞는 답장을 써 줍니다
 // @match        https://crack.wrtn.ai/*
@@ -1264,6 +1264,7 @@ ${data.use ? `<p class="h" style="margin:8px 0 0">방금 쓴 양: ${useLine(data
     const rl = conf.prov !== 'chatgpt' ? P.list.map(x => [x[0], x[0]]) : gpt?.refresh ? [...gpt.models].sort((a, b) => /terra/.test(b[0]) - /terra/.test(a[0]) || tipOf(a[0])[1] - tipOf(b[0])[1]) : [];
     if (rl.length) body += `<div class="f"><b>답장 쓰기 모델</b><div class="md">${rl.map(([id, n]) => { const t = RT.find(x => x[0].test(id)) || []; return row(id, n, t[1], t[2], 'rmodel'); }).join('')}</div></div>`;
     fill($('#conf'), `<div class="f"><b>AI</b><div class="pv">${Object.entries(PROVIDERS).map(([k, p]) => `<button data-a="prov" data-v="${k}" aria-pressed="${k === conf.prov}">${p.name}</button>`).join('')}</div></div>${body}
+<button class="sw" data-a="line" role="switch" aria-checked="${!!conf.diceLine}" style="margin:0 0 16px"><span>답장 밑에 판정 줄 붙이기<small>꺼 두면 결과를 글로만 써요. 켜면 [주사위 판정] 줄도 답장 끝에 붙어요.</small></span><i></i></button>
 <div class="f"><b>유저노트에 넣을 다이스 규칙</b><pre>${esc(RULES)}</pre><button class="b y" data-a="rules">규칙 복사</button><p class="h" style="margin:8px 0 0">크랙 AI가 판정 결과를 따르게 하는 규칙이에요. ${RULES.length}자.</p></div>
 <p class="h">판정하거나 답장을 쓸 때 최근 대화, 프로필, 유저노트, 조아메모리 노트 일부가 고른 AI로 전송돼요. 키와 로그인 정보는 이 브라우저에만 저장돼요.</p>`);
   }
@@ -1407,7 +1408,7 @@ ${data.use ? `<p class="h" style="margin:8px 0 0">방금 쓴 양: ${useLine(data
       const text = noDice(got.text.replace(/^```[^\n]*\n|\n```\s*$/g, '').replace(/^\s*\[유저\]\s*/, ''));
       if (!text) throw new Error('AI가 빈 답을 보냈어요. 한 번 더 누르거나 다른 모델로 바꿔 보세요.');
       if (r.key !== key) r.list = [];
-      r.list = [...r.list, dice ? text + '\n\n' + dice : text].slice(-10); r.at = r.list.length - 1;
+      r.list = [...r.list, dice && conf.diceLine ? text + '\n\n' + dice : text].slice(-10); r.at = r.list.length - 1;
       r.old = false; r.key = key; r.dice = dice; if (!fix) { r.used = used; r.memo = r.note; } r.use = spent; if (fix) r.ask = '';
       saveRoom(id, data);
     } catch (e) { if (id === room) { err = e.message; errIn = 'reply'; } } finally { work = ''; job = 'judge'; drawReply(); drawScene(); }
@@ -1631,6 +1632,7 @@ html[data-crack-dice] [data-crack-dice-fit]{max-width:var(--crack-dice-fit)!impo
       case 'persona': return readPersona();
       case 'ab': { const x = data.sheet.items[b.dataset.i]; x.value = clamp(x.value + v, -3, 9); data.sheet.edited = true; saveRoom(room, data); return drawScene(); }
       case 'ungrow': { const x = data.grown[b.dataset.i]; if (!x || work) return; ungrow(x); data.news = (data.news || []).filter(y => y.name !== x.name || y.to !== x.to); saveRoom(room, data); return drawScene(); }
+      case 'line': conf.diceLine = !conf.diceLine; saveConf(); return drawConf();
       case 'write': return writeReply();
       case 'old': data.r.old = false; return drawReply();
       case 'fix': return writeReply(true);
