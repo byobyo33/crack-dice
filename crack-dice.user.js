@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         크랙 주사위
 // @namespace    crack-dice
-// @version      2.6.2
+// @version      2.7.0
 // @license      MIT
 // @description  크랙 로그를 읽고 주사위를 굴릴 순간이 오면 알려 주고, 내 캐릭터 능력으로 판정하고, 페르소나에 맞는 답장을 써 줍니다
 // @match        https://crack.wrtn.ai/*
@@ -54,7 +54,7 @@
     const dice = Array.from({ length: adv ? 2 : s.count }, () => rnd(s.sides));
     const keep = adv ? dice.indexOf(adv > 0 ? Math.max(...dice) : Math.min(...dice)) : -1;
     const sum = keep >= 0 ? dice[keep] : dice.reduce((a, b) => a + b, 0);
-    const r = { name: s.name.trim(), sides: s.sides, count: s.count, mod: s.mod, target: s.target, under: s.under, good: s.good, bad: s.bad, crit: s.crit, fumble: s.fumble, cost: s.cost, patron: s.patron, adv, dice, keep, total: sum + s.mod };
+    const r = { name: s.name.trim(), sides: s.sides, count: s.count, mod: s.mod, target: s.target, under: s.under, good: s.good, bad: s.bad, crit: s.crit, fumble: s.fumble, cost: s.cost, limit: s.limit, patron: s.patron, adv, dice, keep, total: sum + s.mod };
     r.verdict = judge(r, sum);
     return r;
   }
@@ -88,6 +88,7 @@
       r.target !== null && `목표 ${r.target} ${r.under ? '이하' : '이상'}`,
       r.verdict,
       storyOf(r) && '결과: ' + storyOf(r),
+      r.limit && '이능력 조건: ' + r.limit,
       r.verdict === COSTLY && '대가: ' + r.cost,
       r.patron && `성좌 개입: ${r.patron.name}, 요구한 대가: ${r.patron.price}`,
     ].filter(Boolean).join(' / ');
@@ -995,6 +996,9 @@ h4+.ab{border-top:0}
 # 수치
 - 0 일반인, 2 단련한 사람, 4 전문가, 6 초인, 8 세계관 최상위. 정수로 쓴다.
 - 등급이 나와 있으면 그 세계관에서 그 등급이 차지하는 위치로 정한다.
+- 이능력은 가장 능숙한 것부터 적는다. 등급에 맞는 최고 수치는 주특기 하나에만 준다. 나머지는 얼마나 자주 써서 성공했는지에 따라 1에서 4씩 낮춘다.
+- 효과가 큰 힘일수록 다루기 어렵다. 한 명보다 여럿에게 거는 힘, 읽는 힘보다 바꾸는 힘, 사람보다 운명과 인과를 건드리는 힘을 더 낮게 매긴다.
+- 전성기가 지났거나 봉인됐거나 힘을 잃은 캐릭터는 지금 낼 수 있는 힘으로 매긴다.
 - 잘하는 것과 못하는 것의 차이를 분명하게 벌린다. 기본 항목은 서툴면 -1이나 -2도 쓴다.
 - 근거가 없는 항목은 0이다.
 - [지금까지의 성장]에 있는 능력은 적힌 수치 이상으로 매긴다.
@@ -1023,6 +1027,14 @@ JSON만 출력한다.
 2. 유저 캐릭터의 능력으로 성공과 실패가 둘 다 가능하다.
 3. 성공과 실패에 따라 다음 이야기가 달라진다.
 일상 대화, 감정 교류, 단순 이동, 이미 [주사위 판정]으로 결과가 나온 일은 need가 false다.
+
+# 캐릭터 수준에 맞추기
+- 능력표 수치가 높은 캐릭터에게 쉬운 일은 굴리지 않고 그냥 해낸 것으로 본다. 그 캐릭터에게도 버거운 일을 고른다. 더 깊이 읽기, 더 많은 대상, 더 강한 상대, 들키지 않기, 대가를 줄이기처럼 한 걸음 더 나간 시도로 만든다.
+- 목표 숫자는 쉬움 8, 보통 12, 어려움 16, 매우 어려움 20, 극악 24이고, 20면체 눈에 능력, 약점, 상태, bonus를 더해 넘기면 성공이다. 눈이 8에서 14 사이로 나와야 성공하는 시도를 고른다.
+- 난이도는 상대와 환경의 실제 강함으로 정한다. 숫자를 맞추려고 난이도를 바꾸지 않고, 시도할 행동을 바꾼다.
+- 신, 성좌, 같은 급의 강자처럼 비슷하게 센 상대에게 거는 힘은 어려움부터 시작한다.
+- 적힌 대가와 한계를 지금 채울 수 없는 이능력은 쓰지 않는다.
+- 판정을 여러 개 만들 때는 서로 다른 능력을 쓰고, 안전하지만 얻는 것이 작은 길과 위험하지만 얻는 것이 큰 길을 섞는다.
 
 # 판정 만드는 법
 - [유저가 쓰던 글]이 있으면 거기 적힌 행동으로 판정 하나를 만든다. 없으면 유저 캐릭터가 고를 만한 서로 다른 행동으로 1개에서 3개를 만든다.
@@ -1071,7 +1083,7 @@ JSON만 출력한다. need가 false면 checks는 빈 배열이다.
 
   const hash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36) + t.length; };
   const cutTo = (x, n) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
-  const KINDS = ['이능력', '기본', '약점'], SHEET_V = 3;
+  const KINDS = ['이능력', '기본', '약점'], SHEET_V = 4;
   const sheetText = l => l.map(x => `[${x.kind || '기본'}] ${x.name} ${signed(x.value) || 0} (${x.why})${x.limit ? ` 대가와 한계: ${x.limit}` : ''}`).join('\n');
   const int = (v, a, b) => clamp(Math.round(Number(v)) || 0, a, b);
 
@@ -1093,6 +1105,10 @@ JSON만 출력한다. need가 false면 checks는 빈 배열이다.
     const r = await askJson(SHEET_PROMPT, src.me + block('지금까지의 성장', grownText()) + block('기억 노트', pickNote(src.full, '')) + block('최근 장면', logText(msgs, 12)));
     const items = (Array.isArray(r.items) ? r.items : []).map(x => { const kind = KINDS.includes(x?.kind) ? x.kind : '기본'; return { kind, name: cutTo(x?.name, 20), value: kind === '약점' ? int(x?.value, -3, -1) : int(x?.value, -3, 8), why: cutTo(x?.why, 50), limit: cutTo(x?.limit, 50) }; })
       .filter((x, i, l) => x.name && l.findIndex(y => y.name === x.name) === i).sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind)).slice(0, 13);
+    // 이능력이 전부 같은 수치로 나오면 고르는 뜻이 없어서, 적힌 순서대로 벌린다. 로그에서 성장한 능력은 건드리지 않는다
+    const own = items.filter(x => x.kind === '이능력' && !(data.grown || []).some(y => y.name === x.name)).sort((a, b) => b.value - a.value);
+    own.forEach((x, i) => { if (i) x.value = Math.max(Math.min(x.value, 1), Math.min(x.value, own[Math.max(0, i - 2)].value - 1)); });
+    items.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.kind === '이능력' ? b.value - a.value : 0));
     if (!items.length) throw new Error('능력표를 만들지 못했어요. 한 번 더 눌러 주세요.');
     return { items, key: src.key, edited: false, v: SHEET_V, states: toStates(r.states) };
   }
@@ -1172,12 +1188,13 @@ JSON만 출력한다. need가 false면 checks는 빈 배열이다.
         const news = data.news;
         if (news.length) toast(news.map(x => x.isNew ? `${x.name} ${signed(x.to)} 획득` : `${x.name} ${signed(x.from) || 0} → ${signed(x.to) || 0}`).join(', '), 8000, () => { if (id !== room) return; news.forEach(ungrow); data.news = []; saveRoom(id, data); drawScene(); });
       }
-      const checks = (r.need && Array.isArray(r.checks) ? r.checks : []).map(c => {
+      const all = (r.need && Array.isArray(r.checks) ? r.checks : []).map(c => {
         const pick = n => sheet.items.find(x => x.name === String(n || '').trim()), ab = pick(c?.ability), wk = pick(c?.weak), weak = wk && wk !== ab && wk.value < 0 ? wk : null;
-        return { name: cutTo(c?.name, 20), act: cutTo(c?.act, 80), ability: ab?.name || '', base: ab?.value || 0, weak: weak?.name || '', weakBy: weak?.value || 0, states: (Array.isArray(c?.states) ? c.states : []).map(n => (data.states || []).find(x => x.name === String(n).trim())).filter((x, i, l) => x && l.indexOf(x) === i).map(x => ({ name: x.name, value: x.value })), cost: cutTo(c?.cost, 100), bonus: int(c?.bonus, -3, 3), bonusWhy: cutTo(c?.bonusWhy, 30), level: LEVEL[c?.level] ? c.level : '보통', fine: int(c?.fine, -2, 2), levelWhy: cutTo(c?.levelWhy, 50), crit: cutTo(c?.crit, 120), fumble: cutTo(c?.fumble, 120), good: cutTo(c?.good, 120), bad: cutTo(c?.bad, 120) };
+        return { name: cutTo(c?.name, 20), act: cutTo(c?.act, 80), ability: ab?.name || '', base: ab?.value || 0, limit: ab?.kind === '이능력' ? ab.limit || '' : '', weak: weak?.name || '', weakBy: weak?.value || 0, states: (Array.isArray(c?.states) ? c.states : []).map(n => (data.states || []).find(x => x.name === String(n).trim())).filter((x, i, l) => x && l.indexOf(x) === i).map(x => ({ name: x.name, value: x.value })), cost: cutTo(c?.cost, 100), bonus: int(c?.bonus, -3, 3), bonusWhy: cutTo(c?.bonusWhy, 30), level: LEVEL[c?.level] ? c.level : '보통', fine: int(c?.fine, -2, 2), levelWhy: cutTo(c?.levelWhy, 50), crit: cutTo(c?.crit, 120), fumble: cutTo(c?.fumble, 120), good: cutTo(c?.good, 120), bad: cutTo(c?.bad, 120) };
       }).filter(c => c.name).slice(0, 3);
+      const checks = all.filter(c => oddsOf(checkOf(c)).p < 85), sure = all.length && !checks.length ? all[0] : null;
       const pt = r.patron, patron = pt && cutTo(pt.name, 40) && cutTo(pt.price, 80) ? { name: cutTo(pt.name, 40), line: cutTo(pt.line, 120), price: cutTo(pt.price, 80) } : null;
-      data.offer = { why: cutTo(r.why, 100), checks, patron, done: null }; data.use = spent; fails = 0;
+      data.offer = { why: sure ? `'${sure.name}'은 지금 능력이면 굴리지 않아도 되는 일이에요. 바로 해낸 걸로 쓰면 돼요.` : cutTo(r.why, 100), checks, patron, done: null }; data.use = spent; fails = 0;
       saveRoom(id, data);
       if (!busy && view === 'scene') { last = null; bodies = []; if (shown) idle(); }
     } catch (e) {
@@ -1187,7 +1204,7 @@ JSON만 출력한다. need가 false면 checks는 빈 배열이다.
   const loadRoom = id => ({ auto: false, seen: '', sheet: null, offer: null, use: null, grown: [], news: [], states: [], snap: null, grownKey: '', grownTurn: '', ...getJ('room:' + id, {}), r: { ...newReply(), ...(getJ('room:' + id, {}).r || {}) } });
   const saveRoom = (id, d) => setJ('room:' + id, d);
   const typedNow = () => { const el = findInput(); return el ? String(el.tagName === 'TEXTAREA' ? el.value : el.innerText).trim() : ''; };
-  const checkOf = c => ({ name: c.name, sides: 20, count: 1, mod: c.base + c.bonus + (c.weakBy || 0) + (c.states || []).reduce((n, x) => n + x.value, 0), target: LEVEL[c.level] + (c.fine || 0), under: false, adv: 0, good: c.good, bad: c.bad, crit: c.crit, fumble: c.fumble, cost: c.cost });
+  const checkOf = c => ({ name: c.name, sides: 20, count: 1, mod: c.base + c.bonus + (c.weakBy || 0) + (c.states || []).reduce((n, x) => n + x.value, 0), target: LEVEL[c.level] + (c.fine || 0), under: false, adv: 0, good: c.good, bad: c.bad, crit: c.crit, fumble: c.fumble, cost: c.cost, limit: c.limit });
 
   // 화면이 바뀌다가 3초 동안 잠잠해지면 답장이 끝난 것으로 보고 확인한다
   let quiet = 0, looked = 0;
@@ -1232,7 +1249,7 @@ JSON만 출력한다. need가 false면 checks는 빈 배열이다.
       const on = o.done?.at === i && !busy, od = oddsOf(checkOf(c)), face = on ? o.done.face : 0;
       const how = [c.ability && `${c.ability} ${signed(c.base) || 0}`, c.weakBy && `${c.weak} ${signed(c.weakBy)}`, ...(c.states || []).map(x => `${x.name} ${signed(x.value)}`), c.bonus && `${c.bonusWhy || '상황'} ${signed(c.bonus)}`].filter(Boolean).join(', ');
       const locked = busy || !!o.done;
-      return `<button class="ck${o.done && !on && !busy ? ' off' : ''}" data-a="pick" data-v="${i}"${locked ? ' disabled' : ''}><span class="t">${esc(c.name)}<em>성공 ${od.p}%${od.pc ? `<small>대가 ${od.pc}%</small>` : ''}</em></span><span class="a">${esc(c.act)}</span><span class="rk" aria-hidden="true">${od.good.map((g, n) => `<i class="${n + 1 === face ? 'at' : g ? 's' : od.cost[n] ? 'c' : ''}"></i>`).join('')}</span><small>주사위 ${od.from}${od.from < 20 ? ' 이상' : ''}이 나오면 성공${od.pc ? `, ${[...new Set([od.cost.indexOf(true) + 1, od.cost.lastIndexOf(true) + 1])].join('~')}이면 대가를 치르고 성공` : ''}</small><small>난이도 ${c.level}(${LEVEL[c.level] + (c.fine || 0)})${c.levelWhy ? `: ${esc(c.levelWhy)}` : ''}</small>${how ? `<small>${esc(how)}</small>` : ''}${on ? `<span class="o"><b>${esc(o.done.verdict)}</b>${esc(o.done.story)}${o.done.verdict === COSTLY ? `<small>대가: ${esc(c.cost)}</small>` : ''}${o.done.r?.patron ? `<small>${esc(o.done.r.patron.name)}에게 진 빚: ${esc(o.done.r.patron.price)}</small>` : ''}</span>` : ''}</button>`;
+      return `<button class="ck${o.done && !on && !busy ? ' off' : ''}" data-a="pick" data-v="${i}"${locked ? ' disabled' : ''}><span class="t">${esc(c.name)}<em>성공 ${od.p}%${od.pc ? `<small>대가 ${od.pc}%</small>` : ''}</em></span><span class="a">${esc(c.act)}</span><span class="rk" aria-hidden="true">${od.good.map((g, n) => `<i class="${n + 1 === face ? 'at' : g ? 's' : od.cost[n] ? 'c' : ''}"></i>`).join('')}</span><small>주사위 ${od.from}${od.from < 20 ? ' 이상' : ''}이 나오면 성공${od.pc ? `, ${[...new Set([od.cost.indexOf(true) + 1, od.cost.lastIndexOf(true) + 1])].join('~')}이면 대가를 치르고 성공` : ''}</small><small>난이도 ${c.level}(${LEVEL[c.level] + (c.fine || 0)})${c.levelWhy ? `: ${esc(c.levelWhy)}` : ''}</small>${how ? `<small>${esc(how)}</small>` : ''}${c.limit ? `<small>이능력 조건: ${esc(c.limit)}</small>` : ''}${on ? `<span class="o"><b>${esc(o.done.verdict)}</b>${esc(o.done.story)}${o.done.verdict === COSTLY ? `<small>대가: ${esc(c.cost)}</small>` : ''}${o.done.r?.patron ? `<small>${esc(o.done.r.patron.name)}에게 진 빚: ${esc(o.done.r.patron.price)}</small>` : ''}</span>` : ''}</button>`;
     }).join('');
     const dn = !busy && o?.done, pt = dn && !dn.saved && !isWin(dn.verdict) && o.patron;
     const plea = `${pt ? `<div class="up pt"><b>${esc(pt.name)}</b><p>${esc(pt.line)}</p><small>대가: ${esc(pt.price)}</small><button class="b y" data-a="saver">대가를 받아들이고 다시 굴리기</button></div>` : ''}`, after = dn ? '<button class="k" data-a="again0">판정 처음부터 다시 하기</button>' : '';
@@ -1244,7 +1261,7 @@ JSON만 출력한다. need가 false면 checks는 빈 배열이다.
 <button class="b${o?.checks.length ? '' : ' y'}" data-a="scan" style="margin:8px 0 4px"${work ? ' disabled' : ''}>${o ? '장면 다시 읽기' : '지금 장면 읽기'}</button>
 <p class="h">크랙 입력창에 행동을 써 두고 누르면 그 행동으로 판정해요.</p>
 <button class="sw" data-a="auto" role="switch" aria-checked="${!!data.auto}"><span>이 방에서 자동으로 읽기<small>새 답장이 올 때마다 읽고, 굴릴 순간이면 주사위 아이콘이 노랗게 바뀌어요.</small></span><i></i></button>
-${sh ? `<details${open ? ' open' : ''}><summary>내 캐릭터 능력표</summary><p class="h">${esc(data.me || '')}에서 만들었어요. 장면을 읽다가 성장한 게 보이면 자동으로 올라가요. 직접 고쳐도 돼요.</p>${KINDS.map(k => { const l = sh.items.map((x, i) => [x, i]).filter(([x]) => (x.kind || '기본') === k); return l.length ? `<h4>${k}</h4>` + l.map(([x, i]) => `<div class="ab"><span>${esc(x.name)}<small>${esc(x.why)}</small>${x.limit ? `<small>대가: ${esc(x.limit)}</small>` : ''}</span><button data-a="ab" data-i="${i}" data-v="-1" aria-label="${esc(x.name)} 낮추기">−</button><b class="px">${signed(x.value) || 0}</b><button data-a="ab" data-i="${i}" data-v="1" aria-label="${esc(x.name)} 높이기">+</button></div>`).join('') : ''; }).join('')}${data.grown?.length ? `<h4>성장 기록</h4>${data.grown.map((x, i) => `<div class="ab"><span>${esc(x.name)} ${step1(x)}<small>${esc(x.why)}</small></span><button class="un" data-a="ungrow" data-i="${i}" aria-label="${esc(x.name)} 성장 되돌리기"${work ? ' disabled' : ''}>되돌리기</button></div>`).reverse().slice(0, 10).join('')}` : ''}<button class="k" data-a="sheet"${work ? ' disabled' : ''}>로그까지 다시 읽고 새로 만들기</button></details>` : ''}
+${sh ? `<details${open ? ' open' : ''}><summary>내 캐릭터 능력표</summary><p class="h">${esc(data.me || '')}에서 만들었어요. 이 숫자를 계속 쓰고, 로그에서 성장한 게 보일 때만 올라가요. 직접 고쳐도 돼요.</p>${KINDS.map(k => { const l = sh.items.map((x, i) => [x, i]).filter(([x]) => (x.kind || '기본') === k); return l.length ? `<h4>${k}</h4>` + l.map(([x, i]) => `<div class="ab"><span>${esc(x.name)}<small>${esc(x.why)}</small>${x.limit ? `<small>조건: ${esc(x.limit)}</small>` : ''}</span><button data-a="ab" data-i="${i}" data-v="-1" aria-label="${esc(x.name)} 낮추기">−</button><b class="px">${signed(x.value) || 0}</b><button data-a="ab" data-i="${i}" data-v="1" aria-label="${esc(x.name)} 높이기">+</button></div>`).join('') : ''; }).join('')}${data.grown?.length ? `<h4>성장 기록</h4>${data.grown.map((x, i) => `<div class="ab"><span>${esc(x.name)} ${step1(x)}<small>${esc(x.why)}</small></span><button class="un" data-a="ungrow" data-i="${i}" aria-label="${esc(x.name)} 성장 되돌리기"${work ? ' disabled' : ''}>되돌리기</button></div>`).reverse().slice(0, 10).join('')}` : ''}<button class="k" data-a="sheet"${work ? ' disabled' : ''}>로그까지 다시 읽고 새로 만들기</button></details>` : ''}
 ${data.use ? `<p class="h" style="margin:8px 0 0">방금 쓴 양: ${useLine(data.use)}</p>` : ''}`);
     reveal(el);
   }
@@ -1323,7 +1340,7 @@ ${data.use ? `<p class="h" style="margin:8px 0 0">방금 쓴 양: ${useLine(data
 
 # 받은 재료
 - [유저가 하고 싶은 말]은 최우선이다. 완성된 글이면 뜻과 순서와 대사를 지키며 다듬고, 짧은 메모면 그 내용이 모두 들어가게 풀어 쓴다.
-- [주사위 결과]가 있으면 그 행동을 시도해서 적힌 결과에 이르는 데까지 쓴다. 숫자와 '판정', '주사위'라는 말은 빼고 행동으로 쓴다. 대가가 적혀 있으면 치르는 모습까지 쓰고, 성좌 개입이 적혀 있으면 그 존재의 도움을 받은 것으로 쓴다.
+- [주사위 결과]가 있으면 그 행동을 시도해서 적힌 결과에 이르는 데까지 쓴다. 숫자와 '판정', '주사위'라는 말은 빼고 행동으로 쓴다. 이능력 조건이 적혀 있으면 그 조건을 채우는 모습을 쓰고, 대가가 적혀 있으면 치르는 모습까지 쓰고, 성좌 개입이 적혀 있으면 그 존재의 도움을 받은 것으로 쓴다.
 - [지금 답장]과 [고칠 점]이 있으면 고칠 점에 해당하는 부분을 고치고, 나머지 문장은 그대로 둔다.
 
 # 출력
