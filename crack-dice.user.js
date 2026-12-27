@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         크랙 주사위
 // @namespace    crack-dice
-// @version      2.7.0
+// @version      2.7.1
 // @license      MIT
 // @description  크랙 로그를 읽고 주사위를 굴릴 순간이 오면 알려 주고, 내 캐릭터 능력으로 판정하고, 페르소나에 맞는 답장을 써 줍니다
 // @match        https://crack.wrtn.ai/*
@@ -381,7 +381,7 @@ h4+.ab{border-top:0}
 .stack.above{border-width:1.5px;border-radius:16px;left:4px;right:4px;width:auto}
 .stack .bar{height:52px;padding-top:8px}.stack .hd{height:16px}.stack .hd::after{top:5px}
 .stack .nav button{height:42px}
-.stack:is([data-view=scene],[data-view=hand]){grid-template:"bar bar" 52px "stage res" auto "body body" minmax(0,1fr) "ft ft" auto/104px minmax(0,1fr)}
+.stack:is([data-view=scene],[data-view=hand]){grid-template:"bar bar" 52px "nt nt" auto "stage res" auto "body body" minmax(0,1fr) "ft ft" auto/104px minmax(0,1fr)}
 .stack .stage{height:88px}.stack .res{padding:4px 12px}
 .stack.above:not(.has):is([data-view=scene],[data-view=hand]) :is(.stage,.res){display:none}
 .stack.above:not(.has):is([data-view=scene],[data-view=reply]) .ft{display:none}
@@ -394,11 +394,23 @@ h4+.ab{border-top:0}
 .stack .res .v.co{font-size:14px;line-height:17px;padding:4px}
 .pt{margin:0 0 12px}
 .stack.gone{display:none!important}
+.nt{flex:none;grid-area:nt}
+.nt:empty{display:none}
+.nt button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 16px;text-align:left;background:var(--yel);color:var(--on);border-bottom:1.5px solid var(--line)}
+.nt span{flex:1;min-width:0;font-weight:700}.nt small{display:block;font-size:13px;line-height:20px;font-weight:400}
+.nt button:focus-visible{outline-offset:-4px}
+.nav .hot:not([aria-pressed=true]){background:var(--yel);color:var(--on);border-color:var(--line);font-weight:700}
+.nav .hot::after{content:"";position:absolute;right:4px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--bad)}
+.dk .nav .hot:not([aria-pressed=true])::after{background:#a1443f}
+.stack.mini .nav .hot{background:var(--yel)!important;color:var(--on);border-color:var(--line)}
+.stack :is(.mini,.kb) .nt,.stack.mini .nt,.stack.kb .nt{display:none}
+@media(prefers-reduced-motion:no-preference){.nt svg{animation:nudge .6s ease-out 2}}
 </style>
 <button class="tab" hidden aria-label="주사위 창 열기">${D20}<span hidden></span></button>
 <section class="w" hidden role="dialog" aria-label="주사위">
  <div class="grip" role="separator" aria-orientation="vertical" aria-label="창 폭 조절" tabindex="0"></div>
  <div class="bar"><button class="hd" aria-label="창 키우기"></button><span class="px">주사위</span><div class="nav">${[['scene', '판정'], ['reply', '답장'], ['hand', '직접'], ['conf', '설정']].map(([v, n]) => `<button data-a="view" data-v="${v}">${n}</button>`).join('')}</div><button class="ic" data-a="close" aria-label="닫기">${X}</button></div>
+ <div class="nt" role="status"></div>
  <div class="stage"><canvas aria-label="눌러서 주사위 굴리기" role="button" tabindex="0"></canvas></div>
  <div class="res" aria-live="polite"></div>
  <div class="body">
@@ -1237,6 +1249,10 @@ JSON만 출력한다. need가 false면 checks는 빈 배열이다.
   function drawScene() {
     const o = data.offer, hot = !!(o?.checks.length && !o.done);
     drawTab(); tab.classList.toggle('hot', hot);
+    // 창이 열려 있을 때는 제목줄 바로 아래와 판정 탭에 알린다. 어느 탭에 있어도 보인다
+    const more = hot ? o.checks.length - 1 : 0;
+    fill($('.nt'), hot ? `<button data-a="see">${D20}<span>지금 굴릴 수 있어요<small>${esc(o.checks[0].name)}${more ? ` 외 ${more}개` : ''}</small></span></button>` : '');
+    const jt = $('.nav [data-v=scene]'); jt.classList.toggle('hot', hot); jt.setAttribute('aria-label', hot ? '판정, 굴릴 수 있어요' : '판정');
     const tl = tab.querySelector('span'); tl.hidden = !hot; tl.textContent = hot ? o.checks[0].name : '';
     tab.setAttribute('aria-label', hot ? `주사위 창 열기, ${o.checks[0].name} 판정이 있어요` : '주사위 창 열기');
     if (!shown || view !== 'scene') return;
@@ -1639,6 +1655,7 @@ html[data-crack-dice] [data-crack-dice-fit]{max-width:var(--crack-dice-fit)!impo
       case 'saver': { const o = data.offer; if (o?.patron && o.done && !o.done.saved) roll(o.done.at, { name: o.patron.name, price: o.patron.price }); return; }
       case 'again0': { if (busy || !data.offer) return; voidLast(); showLog(); data.offer.done = null; last = null; saveRoom(room, data); idle(); return drawScene(); }
       case 'cure': { const x = data.states[b.dataset.i], id = room; if (!x) return; const old = data.states; data.states = old.filter(y => y !== x); saveRoom(room, data); toast(`${x.name} 상태를 지웠어요.`, 0, () => { if (id !== room) return; data.states = old; saveRoom(id, data); drawScene(); }); return drawScene(); }
+      case 'see': if (mini) unfold(); go('scene'); $('.ck')?.scrollIntoView({ block: 'nearest' }); return;
       case 'view': if (mini) unfold(); return go(b.dataset.v);
       case 'scan': return scan();
       case 'auto':
